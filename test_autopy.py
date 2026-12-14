@@ -221,6 +221,15 @@ class Brand(unittest.TestCase):
         pop.assert_not_called()
         self.assertEqual(out.getvalue(), "")
 
+    def test_graphics_can_run_separately_from_terminal(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"DISPLAY": ":local"}, clear=True), patch.object(
+                core.subprocess, "Popen") as pop, contextlib.redirect_stdout(io.StringIO()) as out:
+            pop.return_value.wait.return_value = 0
+            core.splash(preview=True, show_banner=False)
+        pop.assert_called_once()
+        self.assertEqual(out.getvalue(), "")
+
     def test_splash_without_display(self):
         from unittest.mock import patch
         with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as out:

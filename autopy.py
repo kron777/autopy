@@ -434,11 +434,12 @@ win.mainloop()
 """
 
 
-def splash(path=None, *, preview=False):
+def splash(path=None, *, preview=False, show_banner=True):
     """Print the brand and optionally open a short non-blocking local splash."""
     if not preview and (not sys.stdout.isatty() or os.getenv("AUTOPY_NO_SPLASH") == "1"):
         return
-    print(banner(), flush=True)
+    if show_banner:
+        print(banner(), flush=True)
     if not os.getenv("DISPLAY"):
         return
     try:
