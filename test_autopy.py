@@ -197,5 +197,36 @@ with a.session(Path(sys.argv[2]),"example") as c:
         self.assertIn("8 actions confirmed", output.getvalue())
 
 
+class Brand(unittest.TestCase):
+    def test_terminal_mark(self):
+        import re
+        rows = core.terminal_logo()
+        self.assertEqual(len(rows), 15)
+        for row in rows:
+            self.assertEqual(re.sub(r"\033\[[0-9;]+m", "", row), "▀"*32)
+            self.assertTrue(row.endswith("\033[0m"))
+
+    def test_graphic_asset(self):
+        path = Path(core.__file__).parent / "assets/splash.png"
+        image = path.read_bytes()
+        self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(int.from_bytes(image[16:20], "big"), 920)
+        self.assertEqual(int.from_bytes(image[20:24], "big"), 556)
+        compile(core._GUI, "splash", "exec")
+
+    def test_redirected_demo_has_no_brand_or_tk(self):
+        from unittest.mock import patch
+        with contextlib.redirect_stdout(io.StringIO()) as out, patch.object(core.subprocess, "Popen") as pop:
+            core.splash()
+        pop.assert_not_called()
+        self.assertEqual(out.getvalue(), "")
+
+    def test_splash_without_display(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {}, clear=True), contextlib.redirect_stdout(io.StringIO()) as out:
+            core.splash(preview=True)
+        self.assertIn("AutoPy", out.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

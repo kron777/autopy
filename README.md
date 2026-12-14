@@ -1,3 +1,5 @@
+![AutoPy • Continuity Engine • plasma wreath](assets/splash.png)
+
 # AutoPy
 
 AutoPy is a small Python controller for workflows that hand jobs between several programs. It runs in one Linux terminal and remembers unfinished operations across restarts. It uses the Python standard library and SQLite.
@@ -11,6 +13,12 @@ python3 -I -B autopy.py --demo
 ```
 
 Each job starts a real local Python child, checks its arithmetic, saves a local publication sample and records a simulated review. AutoPy reopens the ledger between every step. The example has no network, model or live application integration. Use `--demo --jobs 10` for a longer check.
+
+## Plasma wreath
+
+Run `python3 -I -B autopy.py --splash` for a five-second preview. The desktop splash appears on interactive startup with Python Tk and an X11 or XWayland display. Click or press Escape to dismiss it. The light on the bottom rule is decorative. Checks run independently of the splash.
+
+The terminal has a compact version of the [plasma wreath](assets/autopy.png) built in. Set `NO_COLOR=1` for plain text or `AUTOPY_NO_SPLASH=1` to skip both startup visuals. Redirected output stays plain.
 
 ## How it handles an interruption
 
