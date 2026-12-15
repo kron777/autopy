@@ -424,8 +424,9 @@ def animate():
     if p >= 1:
         win.destroy()
         return
-    x, y = w*(.041 + .87*p), h*520/556
-    pane.coords(pulse, x, y, x+.045*w, y)
+    # The rule spans x=56..1224 at y=650 in the 1280 x 800 Hub splash.
+    x, y = w*(56 + 1112*p)/1280, h*650/800
+    pane.coords(pulse, x, y, x+56*w/1280, y)
     win.after(25, animate)
 animate()
 win.mainloop()

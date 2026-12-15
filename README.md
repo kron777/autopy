@@ -1,8 +1,10 @@
-![AutoPy • Continuity Engine • plasma wreath](assets/splash.png)
+![AutoPy Continuity Engine with OpenAI, Claude, Gemini, Mistral and Ollama](assets/splash.png)
 
 # AutoPy
 
 AutoPy is a small Python controller for workflows that hand jobs between several programs. It runs in one Linux terminal and remembers unfinished operations across restarts. It uses the Python standard library and SQLite.
+
+**AutoPy Hub · $4.99** — The companion app lets you draft, critique and revise with local models or your own cloud API keys. Cloud providers bill API usage separately.
 
 ## Try it
 
@@ -17,6 +19,8 @@ Each job starts a real local Python child, checks its arithmetic, saves a local 
 ## Plasma wreath
 
 Run `python3 -I -B autopy.py --splash` for a five-second preview. The desktop splash appears on interactive startup with Python Tk and an X11 or XWayland display. Click or press Escape to dismiss it. The light on the bottom rule is decorative. Checks run independently of the splash.
+
+The README and desktop preview share [the Hub splash](assets/splash.png). The [provider logos](assets/NOTICES.txt) show compatible services.
 
 The terminal has a compact version of the flowing, backlit [plasma wreath](assets/autopy.png) built in. Set `NO_COLOR=1` for plain text or `AUTOPY_NO_SPLASH=1` to skip both startup visuals. Redirected output stays plain.
 

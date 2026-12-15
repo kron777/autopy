@@ -210,8 +210,8 @@ class Brand(unittest.TestCase):
         path = Path(core.__file__).parent / "assets/splash.png"
         image = path.read_bytes()
         self.assertEqual(image[:8], b"\x89PNG\r\n\x1a\n")
-        self.assertEqual(int.from_bytes(image[16:20], "big"), 920)
-        self.assertEqual(int.from_bytes(image[20:24], "big"), 556)
+        self.assertEqual(int.from_bytes(image[16:20], "big"), 1280)
+        self.assertEqual(int.from_bytes(image[20:24], "big"), 800)
         compile(core._GUI, "splash", "exec")
 
     def test_redirected_demo_has_no_brand_or_tk(self):
@@ -229,6 +229,11 @@ class Brand(unittest.TestCase):
             core.splash(preview=True, show_banner=False)
         pop.assert_called_once()
         self.assertEqual(out.getvalue(), "")
+        root = Path(core.__file__).resolve().parent
+        hero = (root / "README.md").read_text(encoding="utf-8").splitlines()[0]
+        self.assertRegex(hero, r"^!\[[^\]]+\]\(assets/splash\.png\)$")
+        preview_path = Path(pop.call_args.args[0][-2])
+        self.assertEqual(preview_path, root / "assets/splash.png")
 
     def test_splash_without_display(self):
         from unittest.mock import patch
