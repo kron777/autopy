@@ -84,6 +84,110 @@ class TestLive(TestCase):
         with autopy.session(self.root, self.live.adapter.namespace) as c:
             return self.live.poll(c)
 
+    def enable(self, mode="yes-all"):
+        self.live = Live(self.channel, 't', '/work', self.guard, {},
+                         lambda *x: self.logs.append(x), 'example', answer_mode=mode)
+
+    def test_dynamic_rule_for_unlisted_python(self):
+        import shlex
+        argv = ['/usr/bin/python3', '-I', '-B', '-c', "print('fixture')"]
+        rule = {RULE: {'execpolicy_amendment': argv[:]}}
+        self.p.update(command=shlex.join(['/bin/bash', '-lc', shlex.join(argv)]),
+                      proposedExecpolicyAmendment=argv,
+                      availableDecisions=['cancel', 'acceptForSession', rule, 'accept'])
+        self.assertEqual(self.tick(), "NEEDS_REVIEW")
+        self.assertEqual(self.live.review_reason, "COMMAND_OUTSIDE_LIST")
+        self.enable()
+        self.assertEqual(self.tick(), "SUBMITTED")
+        self.assertEqual(self.channel.responses, [dict(id=0, result=dict(decision=rule))])
+        self.assertEqual(self.logs[-1][0], "YES_RULE")
+        self.channel.resolved()
+        self.assertEqual(self.tick(), 'CONFIRMED')
+        self.channel.queue.append(deepcopy(self.channel.req))
+        self.assertEqual(self.tick(), 'ALREADY_HANDLED')
+        self.assertEqual(len(self.channel.responses), 1)
+
+    def test_dynamic_unlisted_once(self):
+        self.enable()
+        self.p.update(command='printf other', availableDecisions=['cancel','accept'])
+        self.assertEqual(self.tick(), 'SUBMITTED')
+        self.assertEqual(self.channel.responses[0]['result'], {'decision':'accept'})
+        self.assertEqual(self.logs[-1][0], "YES_ONCE")
+
+    def test_dynamic_session(self):
+        self.enable()
+        self.p.update(command='printf another', availableDecisions=['acceptForSession','accept'])
+        self.assertEqual(self.tick(), 'SUBMITTED')
+        self.assertEqual(self.channel.responses[0]['result'], {'decision':'acceptForSession'})
+        self.assertEqual(self.logs[-1][0], "YES_SESSION")
+
+    def test_dynamic_once_mode_saves_nothing(self):
+        self.enable('yes')
+        self.p['availableDecisions'].append('acceptForSession')
+        self.assertEqual(self.tick(), 'SUBMITTED')
+        self.assertEqual(self.channel.responses[0]['result'], {'decision':'accept'})
+        self.assertEqual(self.logs[-1][0], "YES_ONCE")
+
+    def test_dynamic_reject_unrelated_prefix(self):
+        self.enable()
+        self.p['command'] = 'printf pwd'
+        self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+        self.assertEqual(self.live.review_reason, 'CHECK_PROPOSED_PREFIX')
+        self.assertFalse(self.channel.responses)
+
+    def test_dynamic_scope_and_malformed(self):
+        self.enable()
+        for field, value in [('networkApprovalContext', {}), ('proposedNetworkPolicyAmendments', []),
+                             ('additionalPermissions', {}), ('approvalId','nested'),
+                             ('kind','writeStdin'), ('kind','humanCommand'), ('turnId','old'),
+                             ('environmentId','remote'), ('cwd','/elsewhere'), ('command',None),
+                             ('availableDecisions',None), ('availableDecisions',['cancel']),
+                             ('availableDecisions',['accept','accept']),
+                             ('proposedExecpolicyAmendment',['pwd',{}])]:
+            with self.subTest(field=field):
+                original = deepcopy(self.p)
+                self.p[field] = value
+                self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+                self.p.clear()
+                self.p.update(original)
+        self.assertFalse(self.channel.responses)
+
+    def test_dynamic_pause_and_manual_resolution(self):
+        self.enable()
+        (self.root/'PAUSE').touch()
+        self.assertRaises(autopy.Pause, self.tick)
+        (self.root/'PAUSE').unlink()
+        self.channel.race = True
+        self.assertEqual(self.tick(), 'DEFERRED')
+        self.assertFalse(self.channel.responses)
+
+    def test_dynamic_file_prompt(self):
+        self.enable()
+        self.channel.req["method"] = "item/fileChange/requestApproval"
+        self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+        self.assertEqual(self.live.review_reason, 'NOT_COMMAND_APPROVAL')
+        self.assertFalse(self.channel.responses)
+
+    def test_dynamic_multiple_callbacks(self):
+        self.enable()
+        self.channel.queue.append(dict(self.channel.req, id=2))
+        self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+        self.assertEqual(self.live.review_reason, 'MULTIPLE_REQUESTS')
+        self.assertFalse(self.channel.responses)
+
+    def test_dynamic_flags(self):
+        import os, sys
+        from unittest.mock import patch
+        self.addCleanup(os.umask, os.umask(0o077))
+        import codex_live
+        for flag, mode in [('--yes-all','yes-all'),('-y','yes-all'),('--yes','yes'),('-yes','yes')]:
+            with self.subTest(flag=flag), patch.object(sys, 'argv', ['test', '--run', flag]), \
+                    patch.object(codex_live, 'serve') as serve, patch.object(codex_live, 'report'):
+                def target(args):
+                    return 'codex', 't', '/work', self.root, self.guard, None
+                self.assertEqual(codex_live.main(target), 0)
+                self.assertEqual(serve.call_args.kwargs['answer_mode'], mode)
+
     def test_second_yes(self):
         self.assertEqual(self.tick(), 'SUBMITTED')
         self.assertEqual(self.channel.responses, [dict(id=0, result=dict(decision=self.channel.rule))])

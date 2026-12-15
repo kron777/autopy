@@ -15,7 +15,7 @@ import threading
 import time
 
 import autopy
-from codex_live import Hold, Live, Wire, policy_for, require
+from codex_live import Hold, Live, Wire, require
 
 
 class Fixture(BaseHTTPRequestHandler):
@@ -133,9 +133,8 @@ trust_level = "trusted"
                         "acceptWithExecpolicyAmendment" in c for c in choices) == rule, "CHOICES")
                 events = []
                 with connect() as second, autopy.session(temp/"state", owner.adapter.namespace) as ctrl:
-                    client = Live(second, tid, work, lambda: None,
-                                  policy_for([], ["/usr/bin/printf AUTOPY_OK"]),
-                                  lambda event, key: events.append(event))
+                    client = Live(second, tid, work, lambda: None, {},
+                                  lambda event, key: events.append(event), answer_mode="yes-all")
                     end = time.monotonic()+20
                     while time.monotonic() < end:
                         state = client.poll(ctrl)
@@ -151,7 +150,7 @@ trust_level = "trusted"
                             ["YES_RULE" if rule else "YES_ONCE"], "REPLY_COUNT")
                     require(('decision="allow"' in rules.read_text()) == rule, "RULE_READBACK")
                     ok = "Process exited with code 0" in http.result and "AUTOPY_OK" in http.result
-                    print("PASS", "YES_RULE" if rule else "YES_ONCE",
+                    print("PASS" if ok else "INCOMPLETE", "YES_RULE" if rule else "YES_ONCE",
                           "| resolved once | owner resumed | rules checked |",
                           "COMMAND_OK" if ok else "COMMAND_NOT_VERIFIED", flush=True)
                     return ok

@@ -7,6 +7,7 @@ import json
 import os
 import re
 import select
+import shlex
 import shutil
 import struct
 import subprocess
@@ -15,7 +16,7 @@ import time
 from pathlib import Path
 
 import autopy
-from codex_approvals import ApprovalAdapter, CommandGrant, METHOD, choose
+from codex_approvals import ApprovalAdapter, CommandGrant, METHOD, RULE, choose
 
 
 class Hold(Exception):
@@ -154,8 +155,29 @@ def variants(command):
     return result
 
 
+def matches_command(command, tokens):
+    """Check a proposed prefix against argv or one common Codex shell wrapper."""
+    if type(tokens) is not list or not tokens or any(
+            type(s) is not str or not s.strip() or not s.isprintable() for s in tokens):
+        return False
+    try:
+        argv = shlex.split(command)
+        if argv[:len(tokens)] == tokens:
+            return True
+        if (len(argv) == 3 and Path(argv[0]).name in {"bash", "sh", "zsh", "dash"}
+                and argv[1] in ("-c", "-lc")):
+            return shlex.split(argv[2])[:len(tokens)] == tokens
+    except ValueError:
+        pass
+    return False
+
+
 class Live:
-    def __init__(self, wire, thread, cwd, guard, policy, log=print, title=None):
+    def __init__(self, wire, thread, cwd, guard, policy, log=print, title=None, *,
+                 answer_mode="scoped"):
+        require(answer_mode in ("scoped", "yes-all", "yes"), "INVALID_MODE")
+        self.answer_mode = answer_mode
+        self.review_reason = ""
         self.wire, self.thread, self.cwd = wire, thread, str(cwd)
         self.guard, self.policy, self.log, self.title = guard, policy, log, title
         self.serial = 0
@@ -271,8 +293,12 @@ class Live:
         self.pump()
         if not self.requests:
             return "WAIT_REQUEST"
+        self.review_reason = ""
         if self.turn is None or len(self.requests) != 1:
+            self.review_reason = "NO_CURRENT_TURN" if self.turn is None else "MULTIPLE_REQUESTS"
             return "NEEDS_REVIEW"
+        if self.pending().get("method") != METHOD:
+            self.review_reason = "NOT_COMMAND_APPROVAL"
         return controller.step(self.adapter).state
 
     def locked(self):
@@ -285,17 +311,37 @@ class Live:
     def grant_for(self, request):
         self.guard()
         p = request["params"]
-        if (p.get("threadId") != self.thread or p.get("turnId") != self.turn
+        if (request.get("method") != METHOD or self.turn is None
+                or p.get("threadId") != self.thread or p.get("turnId") != self.turn
                 or p.get("cwd") != self.cwd or p.get("environmentId") not in (None, "local")
                 or p.get("approvalId") is not None or p.get("kind", "command") != "command"
                 or not isinstance(p.get("command"), str)
                 or type(p.get("startedAtMs")) is not int or p["startedAtMs"] <= 0):
+            self.review_reason = "CHECK_TARGET_OR_COMMAND_KIND"
             return None
-        rule = self.policy.get(p["command"])
-        if rule is None:
+        if any(p.get(name) is not None for name in (
+                "networkApprovalContext", "additionalPermissions", "proposedNetworkPolicyAmendments")):
+            self.review_reason = "SEPARATE_PERMISSIONS"
             return None
+        self.review_reason = "CHECK_OFFERED_CHOICES"
+        if self.answer_mode == "scoped":
+            rule = self.policy.get(p["command"])
+            if rule is None:
+                self.review_reason = "COMMAND_OUTSIDE_LIST"
+                return None
+        else:
+            rule = ()
+            prefix = p.get("proposedExecpolicyAmendment")
+            options = p.get("availableDecisions")
+            if (self.answer_mode == "yes-all" and type(options) is list
+                    and any(type(opt) is dict and RULE in opt for opt in options)):
+                if not matches_command(p["command"], prefix):
+                    self.review_reason = "CHECK_PROPOSED_PREFIX"
+                    return None
+                rule = tuple(prefix)
         return CommandGrant(self.thread, self.turn, p.get("itemId"), self.cwd, p["command"],
-                            rule, environment_id=p.get("environmentId"))
+                            rule, allow_session=self.answer_mode == "yes-all",
+                            environment_id=p.get("environmentId"))
 
     def respond(self, response, action):
         if not self.waiting() or not self.goal_ok() or self.check_turn() != self.turn:
@@ -310,7 +356,10 @@ class Live:
         self.wire.write(response)
         self.sent[req["id"]] = action
         self.follow[(self.turn, req["params"]["itemId"])] = action.job[:12]
-        self.log("YES_ONCE" if response["result"]["decision"] == "accept" else "YES_RULE", action.job[:12])
+        decision = response["result"]["decision"]
+        label = ("YES_RULE" if isinstance(decision, dict) else
+                 "YES_SESSION" if decision == "acceptForSession" else "YES_ONCE")
+        self.log(label, action.job[:12])
 
     def receipt(self, action):
         return self.receipts.get(action)
@@ -332,7 +381,7 @@ def report(*fields):
     print(time.strftime("%H:%M:%S"), "|", *fields, flush=True)
 
 
-def serve(exe, thread, cwd, root, policy, guard, title=None, check=False):
+def serve(exe, thread, cwd, root, policy, guard, title=None, check=False, *, answer_mode="scoped"):
     """No submission after a lost response. Never create a new thread or turn."""
     guard()
     if check:
@@ -340,7 +389,7 @@ def serve(exe, thread, cwd, root, policy, guard, title=None, check=False):
             client = Live(channel, thread, cwd, guard, {}, report, title)
             report("TARGET_VERIFIED", "APPROVAL_WAITING" if client.waiting() else "NO_APPROVAL_FLAG")
         return
-    require(policy, "NO_AUTHORISED_COMMANDS")
+    require(policy or answer_mode in ("yes-all", "yes"), "NO_AUTHORISED_COMMANDS")
     with autopy.session(root, ApprovalAdapter.namespace) as ctrl:
         previous, last = None, 0
         while True:
@@ -350,15 +399,18 @@ def serve(exe, thread, cwd, root, policy, guard, title=None, check=False):
                 raise Hold("UNRESOLVED_DELIVERY_NO_RETRY")
             try:
                 with proxy(exe, cwd) as channel:
-                    live = Live(channel, thread, cwd, guard, policy, report, title)
+                    live = Live(channel, thread, cwd, guard, policy, report, title,
+                                answer_mode=answer_mode)
                     while True:
                         ctrl.stopped()
                         state = live.poll(ctrl)
-                        if state != previous or time.monotonic() - last >= 60:
+                        reason = live.review_reason if state == "NEEDS_REVIEW" else ""
+                        if (state, reason) != previous or time.monotonic() - last >= 60:
                             report(state if state != "CONFIRMED" else "RESOLUTION_RECORDED",
+                                   reason,
                                    "Check original Codex window" if state in
                                    ("WAIT_REQUEST", "NEEDS_REVIEW", "GOAL_HELD") else "")
-                            previous, last = state, time.monotonic()
+                            previous, last = (state, reason), time.monotonic()
                         if state in ("CONFLICT", "DELIVERY_UNCERTAIN"):
                             raise Hold(state)
                         live.pump(0.3 if ctrl.pending() else 2)
@@ -374,10 +426,16 @@ def serve(exe, thread, cwd, root, policy, guard, title=None, check=False):
 
 
 def main(target=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check", action="store_true", help="check target only")
     mode.add_argument("--run", action="store_true", help="enable scoped responses")
+    answers = parser.add_mutually_exclusive_group()
+    answers.add_argument("--yes-all", "-y", dest="answer_mode", action="store_const",
+                         const="yes-all", help="all eligible commands: save offered prefix, else session, else once")
+    answers.add_argument("--yes", "-yes", dest="answer_mode", action="store_const",
+                         const="yes", help="all eligible commands: approve individually without saving rules")
+    parser.set_defaults(answer_mode="scoped")
     parser.add_argument("--once-command", action="append", default=[],
                         help="allow this exact command per invocation without saving a Codex rule")
     parser.add_argument("--remember", action="append", default=[],
@@ -386,6 +444,8 @@ def main(target=None):
         parser.add_argument("--thread", required=True)
         parser.add_argument("--cwd", required=True, type=Path)
     args = parser.parse_args()
+    if args.answer_mode != "scoped" and (args.check or args.once_command or args.remember):
+        parser.error("Use --yes-all or --yes with --run and without command lists")
     os.umask(0o077)
     try:
         if target is None:
@@ -402,12 +462,17 @@ def main(target=None):
         else:
             profile = target(args)
         exe, thread, cwd, root, guard, title = profile
-        if args.run:
+        if args.run and args.answer_mode == "scoped":
             report("APPROVAL CLIENT", len(args.once_command), "one-time commands,",
                    len(args.remember), "authorised persistent prefixes")
+        elif args.run:
+            report("APPROVAL CLIENT", args.answer_mode.upper(), "all eligible local commands in this thread")
+            if args.answer_mode == "yes-all":
+                report("Matching prefixes may affect future commands in other threads.")
+        if args.run:
             report("Other prompts stay in Codex. Ctrl+C detaches. Saved rules persist.")
         serve(exe, thread, cwd, root, policy_for(args.once_command, args.remember),
-              guard, title, args.check)
+              guard, title, args.check, answer_mode=args.answer_mode)
     except (KeyboardInterrupt, autopy.Pause):
         report("STOPPED")
     except BlockingIOError:

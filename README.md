@@ -83,6 +83,21 @@ python3 -B codex_live.py --thread "$THREAD" --cwd "$WORK" --run --remember 'pwd'
 
 The client uses the local Codex proxy. It attaches with `thread/resume` to an active thread waiting for approval. It sends no prompts and starts no turns. It requires a single command request, an eligible current turn, the expected local directory and a user reviewer. File changes, added permissions, multiple simultaneous requests, network approvals and other unrecognised requests stay with the operator.
 
+### Automatic command modes
+
+For a trusted thread, choose **one** of these modes instead of a command list. Either can approve arbitrary local commands, including commands with destructive effects, without stopping for human review.
+
+```sh
+python3 -B codex_live.py --thread "$THREAD" --cwd "$WORK" --run --yes-all
+```
+
+* `--yes-all` (alias `-y`) prefers the matching persistent prefix offered by Codex (`YES_RULE`), then an offered session approval (`YES_SESSION`), then one request (`YES_ONCE`). **Saved prefixes can also allow future commands with extra arguments in other threads, even after this client stops.**
+* `--yes` (alias `-yes`) answers each eligible command once while the client runs. It never selects a saved rule or a session approval.
+* Both modes keep the thread, directory, reviewer, current turn and single-request checks. Separate permissions, inconsistent prefixes, ambiguous choices and unrelated prompts stay in Codex. `NEEDS_REVIEW` includes a reason code. The client checks structured choices without typing into a terminal.
+* The isolated proof exercises `--yes-all` with an empty command list. An `INCOMPLETE` result means the full test did not pass, even if the approval resolved.
+
+### Limited command lists and controls
+
 * `--remember` allows a simple command and its exact proposed argument prefix. This can persist across sessions and cover future trailing arguments. Use only for prefixes you trust in that wider scope. If no matching rule is offered, the client accepts once when available.
 * `--once-command` authorises each occurrence of the specified exact command while running. It never requests a persistent rule. Both flags are repeatable. Matching includes common Codex shell wrappers for simple commands. For complex commands the full displayed wire string must match. Do not put secrets in arguments.
 * Ctrl+C detaches the client. A STOP or PAUSE file in the chosen workspace or private state directory stops further responses. Existing Codex rules survive shutdown. Review them in the Codex rules directory.
