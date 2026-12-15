@@ -25,6 +25,15 @@ class CommandGrant:
     allow_session: bool = False
     approval_id: str | None = None
     environment_id: str | None = None
+    multiline_once: bool = False
+
+
+def valid_prefix(tokens):
+    """Allow script whitespace for comparison, never for a saved rule."""
+    return (type(tokens) is list and bool(tokens)
+            and all(type(t) is str and t.strip()
+                    and t.translate({9: None, 10: None, 13: None}).isprintable()
+                    for t in tokens))
 
 
 def choose(request, grant):
@@ -69,8 +78,7 @@ def choose(request, grant):
             if type(rule) is not dict or set(rule) != {"execpolicy_amendment"}:
                 return None
             tokens = rule["execpolicy_amendment"]
-            if (type(tokens) is not list or not tokens or
-                    any(type(t) is not str or not t.strip() or not t.isprintable() for t in tokens)):
+            if not valid_prefix(tokens):
                 return None
             if p.get("proposedExecpolicyAmendment") != tokens:
                 return None
@@ -81,6 +89,10 @@ def choose(request, grant):
             return None
         seen.add(name)
 
+    if prefix and not all(t.isprintable() for t in prefix):
+        if grant.multiline_once is True and "accept" in seen:
+            return {"decision": "accept"}
+        return None
     if prefix and prefix == grant.rule_prefix:
         return {"decision": {RULE: {"execpolicy_amendment": list(prefix)}}}
     if grant.allow_session is True and "acceptForSession" in seen:

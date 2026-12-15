@@ -1,4 +1,4 @@
-"""Exercise two real local Codex approval layouts in temporary accounts.
+"""Exercise real local Codex approval layouts in temporary accounts.
 
 Only a fixture provider on loopback supplies model responses. The app server
 is private to a temporary directory. Never attach to a personal thread.
@@ -7,6 +7,7 @@ import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import shlex
 from pathlib import Path
 import shutil
 import subprocess
@@ -45,11 +46,12 @@ class Fixture(BaseHTTPRequestHandler):
             item = dict(type="message", role="assistant", id="end",
                         content=[dict(type="output_text", text="End of fixture")])
         else:
-            args = dict(cmd="/usr/bin/printf AUTOPY_OK")
+            argv = ["/usr/bin/printf", "AUTOPY_OK\n" if self.server.multiline else "AUTOPY_OK"]
+            args = dict(cmd=shlex.join(argv))
             if self.server.rule:
                 args.update(sandbox_permissions="require_escalated",
                             justification="Print the local test marker",
-                            prefix_rule=args["cmd"].split())
+                            prefix_rule=argv)
             item = dict(type="function_call", call_id="fixture-print", name="exec_command",
                         arguments=json.dumps(args))
         event("response.output_item.done", item=item)
@@ -87,7 +89,9 @@ def isolated(exe, temp, env):
                 child.kill()
 
 
-def trial(rule, launch=isolated):
+def trial(rule, launch=isolated, *, multiline=False):
+    save = rule and not multiline
+    label = "YES_RULE" if save else "YES_ONCE"
     exe = shutil.which("codex")
     require(exe and Path(exe).is_absolute(), "CODEX_UNAVAILABLE")
     with tempfile.TemporaryDirectory(prefix="ap-", dir=Path.home()) as base, \
@@ -97,6 +101,7 @@ def trial(rule, launch=isolated):
         work.mkdir()
         home.mkdir()
         http.route, http.rule, http.result = "/"+os.urandom(16).hex(), rule, ""
+        http.multiline = multiline
         config = f'''
 project_doc_max_bytes = 0
 model = "gpt-5.2"
@@ -131,6 +136,9 @@ trust_level = "trusted"
                 choices = params["availableDecisions"]
                 require("accept" in choices and any(isinstance(c, dict) and
                         "acceptWithExecpolicyAmendment" in c for c in choices) == rule, "CHOICES")
+                if multiline:
+                    require(params.get("proposedExecpolicyAmendment") ==
+                            ["/usr/bin/printf", "AUTOPY_OK\n"], "MULTILINE_OFFER")
                 events = []
                 with connect() as second, autopy.session(temp/"state", owner.adapter.namespace) as ctrl:
                     client = Live(second, tid, work, lambda: None, {},
@@ -146,11 +154,14 @@ trust_level = "trusted"
                         client.pump(.1)
                     owner.pump(.5)
                     require(not owner.requests and http.result, "OWNER_DID_NOT_RESUME")
-                    require([v for v in events if v.startswith("YES_")] ==
-                            ["YES_RULE" if rule else "YES_ONCE"], "REPLY_COUNT")
-                    require(('decision="allow"' in rules.read_text()) == rule, "RULE_READBACK")
+                    require([v for v in events if v.startswith("YES_")] == [label], "REPLY_COUNT")
+                    if multiline:
+                        require(events.count("MULTILINE_RULE_NOT_SAVED") == 1 and
+                                not rules.exists(), "MULTILINE_RULE_READBACK")
+                    else:
+                        require(('decision="allow"' in rules.read_text()) == save, "RULE_READBACK")
                     ok = "Process exited with code 0" in http.result and "AUTOPY_OK" in http.result
-                    print("PASS" if ok else "INCOMPLETE", "YES_RULE" if rule else "YES_ONCE",
+                    print("PASS" if ok else "INCOMPLETE", label + (" MULTILINE" if multiline else ""),
                           "| resolved once | owner resumed | rules checked |",
                           "COMMAND_OK" if ok else "COMMAND_NOT_VERIFIED", flush=True)
                     return ok
@@ -161,7 +172,7 @@ trust_level = "trusted"
 def prove():
     os.umask(0o077)
     try:
-        return 0 if all([trial(True), trial(False)]) else 1
+        return 0 if all([trial(True), trial(False), trial(True, multiline=True)]) else 1
     except Hold as exc:
         print("PROOF HELD", str(exc))
     except Exception as exc:

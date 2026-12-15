@@ -135,6 +135,77 @@ class TestLive(TestCase):
         self.assertEqual(self.live.review_reason, 'CHECK_PROPOSED_PREFIX')
         self.assertFalse(self.channel.responses)
 
+    def script_offer(self, body="x='fixture'\nprint(x)"):
+        import shlex
+        argv = ['/usr/bin/python3', '-I', '-B', '-c', body]
+        rule = {RULE: {'execpolicy_amendment': argv[:]}}
+        self.p.update(command=shlex.join(['/bin/bash', '-lc', shlex.join(argv)]),
+                      proposedExecpolicyAmendment=argv,
+                      availableDecisions=[rule, 'acceptForSession', 'cancel', 'accept'])
+
+    def test_multiline_offer_once_and_readback(self):
+        self.script_offer()
+        self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+        self.enable()
+        self.assertEqual(self.tick(), 'SUBMITTED')
+        self.assertEqual(self.channel.responses, [dict(id=0, result=dict(decision='accept'))])
+        self.assertEqual([e[0] for e in self.logs[-2:]], ['MULTILINE_RULE_NOT_SAVED', 'YES_ONCE'])
+        self.channel.resolved()
+        self.assertEqual(self.tick(), 'CONFIRMED')
+        self.channel.queue.append(deepcopy(self.channel.req))
+        self.assertEqual(self.tick(), 'ALREADY_HANDLED')
+        self.assertEqual(len(self.channel.responses), 1)
+
+    def test_script_once_mode(self):
+        self.script_offer('if True:\r\n\tprint(42)')
+        self.enable('yes')
+        self.assertEqual(self.tick(), 'SUBMITTED')
+        self.assertEqual(self.channel.responses[0]['result'], dict(decision='accept'))
+
+    def test_multiline_requires_explicit_once(self):
+        self.enable()
+        self.script_offer()
+        self.p['availableDecisions'].remove('accept')
+        self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+        self.assertEqual(self.live.review_reason, 'CHECK_ONE_TIME_OFFER')
+        self.assertFalse(self.channel.responses)
+
+    def test_multiline_reject_invalid_or_unrelated_offer(self):
+        self.enable()
+        for change in ('command', 'rule', 'duplicate', 'access', 'turn', 'cwd'):
+            self.script_offer()
+            original = deepcopy(self.p)
+            if change == 'command':
+                self.p['command'] = 'pwd'
+            elif change == 'rule':
+                self.p['availableDecisions'][0][RULE]['execpolicy_amendment'][-1] += ' '
+            elif change == 'duplicate':
+                self.p['availableDecisions'].append('accept')
+            elif change == 'access':
+                self.p['additionalPermissions'] = {}
+            elif change == 'turn':
+                self.p['turnId'] = 'old'
+            else:
+                self.p['cwd'] = '/other'
+            self.assertEqual(self.tick(), 'NEEDS_REVIEW', change)
+            self.p.clear()
+            self.p.update(original)
+        self.assertFalse(self.channel.responses)
+
+    def test_script_reject_control_chars(self):
+        self.enable()
+        for char in ('\x00', '\x1b', '\x07', '\u202e', '\u200b'):
+            self.script_offer('x=1\n#' + char)
+            self.assertEqual(self.tick(), 'NEEDS_REVIEW')
+        self.assertFalse(self.channel.responses)
+
+    def test_script_manual_resolution_wins(self):
+        self.enable()
+        self.script_offer()
+        self.channel.race = True
+        self.assertEqual(self.tick(), 'DEFERRED')
+        self.assertFalse(self.channel.responses)
+
     def test_dynamic_scope_and_malformed(self):
         self.enable()
         for field, value in [('networkApprovalContext', {}), ('proposedNetworkPolicyAmendments', []),

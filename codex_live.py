@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import autopy
-from codex_approvals import ApprovalAdapter, CommandGrant, METHOD, RULE, choose
+from codex_approvals import ApprovalAdapter, CommandGrant, METHOD, RULE, choose, valid_prefix
 
 
 class Hold(Exception):
@@ -157,8 +157,7 @@ def variants(command):
 
 def matches_command(command, tokens):
     """Check a proposed prefix against argv or one common Codex shell wrapper."""
-    if type(tokens) is not list or not tokens or any(
-            type(s) is not str or not s.strip() or not s.isprintable() for s in tokens):
+    if not valid_prefix(tokens):
         return False
     try:
         argv = shlex.split(command)
@@ -324,6 +323,7 @@ class Live:
             self.review_reason = "SEPARATE_PERMISSIONS"
             return None
         self.review_reason = "CHECK_OFFERED_CHOICES"
+        multiline = False
         if self.answer_mode == "scoped":
             rule = self.policy.get(p["command"])
             if rule is None:
@@ -333,23 +333,29 @@ class Live:
             rule = ()
             prefix = p.get("proposedExecpolicyAmendment")
             options = p.get("availableDecisions")
-            if (self.answer_mode == "yes-all" and type(options) is list
-                    and any(type(opt) is dict and RULE in opt for opt in options)):
-                if not matches_command(p["command"], prefix):
+            if type(options) is list and any(type(opt) is dict and RULE in opt for opt in options):
+                multiline = valid_prefix(prefix) and any(not t.isprintable() for t in prefix)
+                if ((self.answer_mode == "yes-all" or multiline)
+                        and not matches_command(p["command"], prefix)):
                     self.review_reason = "CHECK_PROPOSED_PREFIX"
                     return None
-                rule = tuple(prefix)
+                if multiline:
+                    self.review_reason = "CHECK_ONE_TIME_OFFER"
+                elif self.answer_mode == "yes-all":
+                    rule = tuple(prefix)
         return CommandGrant(self.thread, self.turn, p.get("itemId"), self.cwd, p["command"],
-                            rule, allow_session=self.answer_mode == "yes-all",
-                            environment_id=p.get("environmentId"))
+                            rule, allow_session=self.answer_mode == "yes-all" and not multiline,
+                            environment_id=p.get("environmentId"), multiline_once=multiline)
 
     def respond(self, response, action):
         if not self.waiting() or not self.goal_ok() or self.check_turn() != self.turn:
             raise autopy.NotStarted()
         self.pump()
         req = self.pending()
-        if (req is None or req["id"] != response["id"] or req.get("method") != METHOD
-                or choose(req, self.grant_for(req)) != response["result"]
+        if req is None or req["id"] != response["id"] or req.get("method") != METHOD:
+            raise autopy.NotStarted()
+        grant = self.grant_for(req)
+        if (choose(req, grant) != response["result"]
                 or autopy.digest(req, response["result"]) != action.proof):
             raise autopy.NotStarted()
         self.guard()
@@ -359,6 +365,8 @@ class Live:
         decision = response["result"]["decision"]
         label = ("YES_RULE" if isinstance(decision, dict) else
                  "YES_SESSION" if decision == "acceptForSession" else "YES_ONCE")
+        if grant.multiline_once:
+            self.log("MULTILINE_RULE_NOT_SAVED", action.job[:12])
         self.log(label, action.job[:12])
 
     def receipt(self, action):
@@ -406,10 +414,15 @@ def serve(exe, thread, cwd, root, policy, guard, title=None, check=False, *, ans
                         state = live.poll(ctrl)
                         reason = live.review_reason if state == "NEEDS_REVIEW" else ""
                         if (state, reason) != previous or time.monotonic() - last >= 60:
+                            hint = ""
+                            if reason == "CHECK_PROPOSED_PREFIX":
+                                hint = "Cannot match the proposed rule. Review the command in Codex."
+                            elif reason == "CHECK_ONE_TIME_OFFER":
+                                hint = "No unambiguous one-time choice. Review in Codex."
+                            elif state in ("WAIT_REQUEST", "NEEDS_REVIEW", "GOAL_HELD"):
+                                hint = "Check original Codex window"
                             report(state if state != "CONFIRMED" else "RESOLUTION_RECORDED",
-                                   reason,
-                                   "Check original Codex window" if state in
-                                   ("WAIT_REQUEST", "NEEDS_REVIEW", "GOAL_HELD") else "")
+                                   reason, hint)
                             previous, last = (state, reason), time.monotonic()
                         if state in ("CONFLICT", "DELIVERY_UNCERTAIN"):
                             raise Hold(state)
