@@ -58,6 +58,23 @@ Raise `api.NotStarted` only when the adapter can prove it never submitted the op
 
 An adapter can embed `run(adapter, root, namespace, interval=5, render=None)` instead of using the command line. The optional display callback receives a frame and controller. Check `controller.pending()` and `controller.recent()` for local history. Use one stable private directory per installation.
 
+## Live Codex approval client
+
+Run from a trusted checkout with Python 3.10+ and the existing Codex daemon. Check the intended thread and absolute working directory first. Replace the example variables with the actual values.
+
+```sh
+python3 -B codex_live.py --thread "$THREAD" --cwd "$WORK" --check
+python3 -B codex_live.py --thread "$THREAD" --cwd "$WORK" --run --remember 'pwd' --once-command 'git diff --check'
+```
+
+The client uses the local Codex proxy. It attaches with `thread/resume` to an active thread waiting for approval. It sends no prompts and starts no turns. It requires a single command request, an eligible current turn, the expected local directory and a user reviewer. File changes, added permissions, multiple simultaneous requests, network approvals and other unrecognised requests stay with the operator.
+
+* `--remember` allows a simple command and its exact proposed argument prefix. This can persist across sessions and cover future trailing arguments. Use only for prefixes you trust in that wider scope. If no matching rule is offered, the client accepts once when available.
+* `--once-command` authorises each occurrence of the specified exact command while running. It never requests a persistent rule. Both flags are repeatable. Matching includes common Codex shell wrappers for simple commands. For complex commands the full displayed wire string must match. Do not put secrets in arguments.
+* Ctrl+C detaches the client. A STOP or PAUSE file in the chosen workspace or private state directory stops further responses. Existing Codex rules survive shutdown. Review them in the Codex rules directory.
+* The single-consumer ledger in `~/.local/state/autopy-approvals` stores digests and state codes. Inspect the original client if delivery is uncertain. Never erase pending state to force a retry. Resolution may include a manual answer or cancellation. Only a matching successful completion yields `COMMAND_OK`.
+* Optional `python3 -B codex_proof.py` uses two disposable local Codex servers in sequence, private Unix sockets, a loopback test provider and harmless print requests. It has no need for personal credentials. It checks both prompt layouts, resolution, owner resumption and rules. Exit 0 requires the test commands to succeed as well. An incompatible CLI, local policy, or unsupported sandbox may prevent the proof from completing.
+
 ## Optional Codex command approvals
 
 `codex_approvals.py` provides an opt-in adapter for a client that already owns [Codex app-server approval requests](https://developers.openai.com/codex/app-server/). Installing the files alone does not attach to a terminal or change any approval setting.
