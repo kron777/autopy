@@ -14,6 +14,20 @@ python3 -I -B autopy.py --demo
 
 Each job starts a real local Python child, checks its arithmetic, saves a local publication sample and records a simulated review. AutoPy reopens the ledger between every step. The example has no network, model or live application integration. Use `--demo --jobs 10` for a longer check.
 
+## AutoPy Hub 1.2.1
+
+Run the local web workspace from the checkout with Python 3.10+ on Linux. Keep `assets/autopy.png` alongside the source in the assets directory. The Hub uses the splash's plasma wreath for its header and tab icon.
+
+```sh
+python3 -I -B autopy_hub.py
+```
+
+The Hub opens a private loopback address. Keep that address private and leave the terminal open. Use `--no-browser` to open it yourself or `--check` to check an existing instance. Ctrl+C stops the Hub. Tasks stay in `~/.local/state/autopy-hub`.
+
+- Work on one task at a time. Paste a reply manually or use a local Ollama model for a draft, critique and revision. Review the result before closing the task.
+- Run `python3 -I -B autopy_hub.py --prove-cycle` to exercise all three passes on temporary data with a local model. It leaves saved tasks alone.
+- The status panel reads local locks and optional health files. It does not start workers or approve commands.
+
 ## Plasma wreath
 
 Run `python3 -I -B autopy.py --splash` for a five-second preview. The desktop splash appears on interactive startup with Python Tk and an X11 or XWayland display. Click or press Escape to dismiss it. The light on the bottom rule is decorative. Checks run independently of the splash.
@@ -108,5 +122,7 @@ The tests use a simulated client and real AutoPy restart handling. The adapter l
 ```sh
 python3 -B -m unittest -v
 ```
+
+The Hub tests simulate Ollama locally. Installing `lxml` enables three additional HTML checks. The Hub itself uses only the standard library.
 
 The suite covers a hard process exit, uncertain delivery, late readback, changed authorization, duplicate suppression, competing instances, stop controls and two local child jobs. No paid service or personal account is used.
