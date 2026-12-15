@@ -58,6 +58,34 @@ Raise `api.NotStarted` only when the adapter can prove it never submitted the op
 
 An adapter can embed `run(adapter, root, namespace, interval=5, render=None)` instead of using the command line. The optional display callback receives a frame and controller. Check `controller.pending()` and `controller.recent()` for local history. Use one stable private directory per installation.
 
+## Optional Codex command approvals
+
+`codex_approvals.py` provides an opt-in adapter for a client that already owns [Codex app-server approval requests](https://developers.openai.com/codex/app-server/). Installing the files alone does not attach to a terminal or change any approval setting.
+
+For an authorised command, the adapter prefers the exact standing rule the operator has granted. A [prefix rule](https://developers.openai.com/codex/rules/) can apply to future commands with additional arguments. Authorise this wider scope only when intended. If no matching rule is offered, the adapter can select a separately authorised session choice, then falls back to approval once when offered. It uses structured decisions, so menu order does not matter. Missing or ambiguous choices, human-only checkpoints, file changes and additional permission requests stay with the operator.
+
+A trusted client can embed the adapter with the public engine.
+
+```python
+from codex_approvals import ApprovalAdapter
+import autopy
+
+adapter = ApprovalAdapter(autopy, client)
+autopy.run(adapter, private_state_dir, adapter.namespace, interval=1)
+```
+
+Use a dedicated private directory and one consumer. Supply these operations in the existing client.
+
+| Client method | Contract |
+| --- | --- |
+| `locked()` | Protect the active connection, request queue and approvals during each read or response. |
+| `pending()` | Return the current server request as a JSON-compatible dictionary, or `None`. Expose the actual `availableDecisions`. |
+| `grant_for(request)` | Return a `CommandGrant` from independent trusted policy or `None`. Bind the active thread, turn, item, working directory, exact command and optional callback and environment IDs. Enforce stops, revocations and all local restrictions. Never derive permission from the question itself. |
+| `respond(response, action)` | Recheck the request under the lock. Bind the action to the original connection and send its response once. Raise `NotStarted` only if no send was possible. |
+| `receipt(action)` | Return the digest of a verified resolution for that response or `None`. Never resend. A resolution alone does not prove successful command execution. |
+
+The tests use a simulated client and real AutoPy restart handling. The adapter leaves existing engine pins intact.
+
 ## Test
 
 ```sh
