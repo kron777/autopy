@@ -1,0 +1,38 @@
+AutoPy Hub • provider icons
+
+SVG icons from LobeHub / Lobe Icons
+https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons
+
+Brand marks identify compatible routes. Trademarks belong to their respective owners. No sponsorship or live connection is implied.
+
+Source files and Git blob IDs
+claude-color.svg  62dc0db12dafd49c6232d9275c671237dea6a10a
+gemini-color.svg  62681dfa7cf3db2940b527ed3cbcee7bacbb1b9b
+mistral-color.svg  8e03e244bf1035d2d4ea81e1c226a4c8c4ebd3c4
+openai.svg  78caf4fa20ffb0ae8ebefd74408871c11c1c7fd2
+ollama.svg  cc887e3dcfd2260c136e807a84909892dc139fc3
+
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+Interface typeface, Inter (regular and bold), bundled as Latin subsets. See OFL.txt for licence and credits.
